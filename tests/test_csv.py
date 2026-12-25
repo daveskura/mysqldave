@@ -328,6 +328,7 @@ class TestConnect(Base):
 
     def test_unsaved_name_does_not_use_the_env_login(self):
         self.assertEqual(mysql_db().db_conn_dets.DB_USERNAME, 'u')
+        self.assertEqual(mysql_db('').db_conn_dets.DB_USERNAME, 'u')
         db = mysql_db('tset')
         self.assertEqual((db.db_conn_dets.DB_USERNAME, db.db_conn_dets.DB_USERPWD, db.db_conn_dets.DB_NAME), ('', '', ''))
         with patch('builtins.input', side_effect=EOFError), patch('builtins.print') as out:

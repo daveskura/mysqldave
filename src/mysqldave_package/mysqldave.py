@@ -72,7 +72,7 @@ class dbconnection_details:
 
                 # They only apply to the default connection.  A name that is not saved, such
                 # as a mistyped one, must not quietly connect to a different database.
-                settings = os.environ if self.DSN == 'default' else {}
+                settings = os.environ if self.DSN in ('default','') else {}
                 self.DB_USERNAME = settings.get('MYSQLDAVE_DB_USERNAME', '')
                 self.DB_USERPWD = settings.get('MYSQLDAVE_DB_PASSWORD', '')
                 self.DB_HOST = settings.get('MYSQLDAVE_DB_HOST', 'localhost')

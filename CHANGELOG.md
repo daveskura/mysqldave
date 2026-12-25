@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.3
+
+- New package description and README.
+- `mysql_db('')` uses the `.env` or environment login again, the same as giving no name.
+
 ## 2.2.2
 
 ### Fixed

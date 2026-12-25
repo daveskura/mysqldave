@@ -1,6 +1,13 @@
 # mysqldave
 
-A small Python wrapper that makes MySQL simpler to use. It connects, runs queries, and moves tables to and from csv files.
+A simple Python wrapper for MySQL: connect, run queries, and load or export csv files. It is built on MySQL's own `mysql-connector-python`.
+
+### What it does
+
+- **Connects** using a `.env` file, a saved connection, or details you type in
+- **Runs queries** and returns all the rows, one value, or text to print
+- **Loads csv files** into a table, matching columns by name. If a row fails, nothing changes.
+- **Exports** a table or query to a csv file
 
 ### Install
 
@@ -18,6 +25,10 @@ from mysqldave_package.mysqldave import mysql_db
 mydb = mysql_db()       # asks for the connection details if none are saved
 print(mydb.dbversion())
 print(mydb.query('SELECT * FROM world.city LIMIT 5'))
+
+mydb.load_csv_to_table('customer.csv', 'customer', False)   # add rows from a file
+mydb.export_table_to_csv('customer_copy.csv', 'customer')   # save a table to a file
+
 mydb.close()
 ```
 
@@ -27,7 +38,7 @@ mydb.close()
 py -m mysqldave_package.mysqldave
 ```
 
-This connects and lists your databases.
+This connects and lists your databases. If no connection details are saved, it asks for them.
 
 ### More
 
