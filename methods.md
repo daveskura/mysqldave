@@ -25,8 +25,8 @@ Return save results in file
 Read Table.
 Return results in a file 
 
-### load_csv_to_table_orig(csvfile,tblname,withtruncate=True,szdelimiter=',')
-Load a table from a csv file
+### load_csv_to_table(csvfile,tblname,withtruncate=True,szdelimiter=',')
+Load a table from a csv file.  The first row must hold the column names.
 
 ### does_table_exist(tblname)
 utility check if table exists
@@ -37,8 +37,8 @@ close database connection
 ### connect(self)
 Connect to the database
 
-### execute(qry):
-Connect to the database and run the query.
+### execute(qry,params=None)
+Connect to the database and run the query.  Pass values for %s placeholders in params.
 
 ### query(qry)
 Connect to the database and run the query.

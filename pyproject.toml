@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mysqldave_package"
-version = "2.0.6"
+version = "2.2.0"
 dependencies = [
   'mysql-connector-python >= 8.0.32',
   'garbledave_package >= 1.0.0',
@@ -16,7 +16,7 @@ authors = [
 ]
 description = "A wrapper for simplified MySQL usage using mysql.connector."
 readme = "README.md"
-requires-python = ">=3.7"
+requires-python = ">=3.8"
 
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -27,3 +27,17 @@ classifiers = [
 [project.urls]
 "Homepage" = "https://github.com/daveskura/mysqldave"
 "Author Linkedin" = "https://www.linkedin.com/in/daveskura"
+
+# Only ship the code: no sample data and no saved connection files.
+[tool.hatch.build.targets.wheel]
+only-include = ["src/mysqldave_package/__init__.py", "src/mysqldave_package/mysqldave.py"]
+sources = ["src"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "src/mysqldave_package/__init__.py",
+  "src/mysqldave_package/mysqldave.py",
+  "tests/test_credentials.py",
+  "tests/test_csv.py",
+  "CHANGELOG.md",
+]

@@ -5,9 +5,19 @@ py -m mysqldave_package.mysqldave
 
 You will be prompted for connection details if they are not saved locally.  You can type in the details when prompted for the test connect and decide to either save them locally or not using the prompts.
 
+### Use environment variables or a .env file
+
+Put these in a file named .env in the folder you run your program from, or set them as environment variables.  A connection saved with saveConnectionDefaults() takes priority.
+
+    MYSQLDAVE_DB_USERNAME=
+    MYSQLDAVE_DB_PASSWORD=
+    MYSQLDAVE_DB_HOST=localhost
+    MYSQLDAVE_DB_PORT=3306
+    MYSQLDAVE_DB_NAME=
+
 ### If your MySQL database is installed on your laptop/pc
 
-You can either enter in the password when prompted or save the password locally once using the method saveConnectionDefaults().  Calling this method once will cause a .connection & .pwd file to be created.  After this you don't have to call the saveConnectionDefaults() method again unless the password changes.
+You can either enter in the password when prompted or save the password locally once using the method saveConnectionDefaults().  Calling this method once creates a .schemawiz_config2 file in the current folder.  The password in it is only lightly scrambled, not encrypted, so keep the file private and out of Git.  After this you don't have to call the saveConnectionDefaults() method again unless the password changes.
 
 ---
 
@@ -25,7 +35,7 @@ You can either enter in the password when prompted or save the password locally 
 
 ### If your MySQL database is installed with other connection details
 
-Save the connection details locally once using the method saveConnectionDefaults().  Calling this method once will cause a .connection and .pwd file to be created.  After this you don't have to call the saveConnectionDefaults() method again unless the connection details change.
+Save the connection details locally once using the method saveConnectionDefaults().  Calling this method once creates a .schemawiz_config2 file in the current folder.  The password in it is only lightly scrambled, not encrypted, so keep the file private and out of Git.  After this you don't have to call the saveConnectionDefaults() method again unless the connection details change.
 
 ---
 >

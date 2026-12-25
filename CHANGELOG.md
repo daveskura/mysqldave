@@ -1,0 +1,25 @@
+# Changelog
+
+## 2.2.0
+
+### Fixed
+- `load_csv_to_table()` checks the csv file before truncating the table, so a missing or malformed file no longer empties it.
+- Loading a csv no longer strips quotes and apostrophes from text (`O'Brien` stays `O'Brien`), and values are passed as query parameters instead of being pasted into the SQL.
+- csv columns are matched to table columns by name, not position, and headings with digits such as `address1` work.
+- `datetime`, `time` and `enum` columns load correctly. Blank dates load as NULL.
+- csv exports quote values that contain the delimiter, quotes or line breaks.
+- `queryone()` on a query that returns several rows no longer breaks the next query.
+- Checking for a table no longer opens an extra connection each time.
+- `close()` is safe before `connect()`.
+- Saved passwords may contain ` - ` or accented characters.
+- A failed connection no longer deletes the saved connection file.
+
+### Added
+- Connection settings can come from environment variables or a `.env` file. See `.env.example`.
+- `execute(qry, params)` for parameterized queries.
+- Optional `encoding` for csv import and export.
+
+### Changed
+- Python 3.8 or later is required.
+- Importing the package no longer changes your program's logging setup.
+- The package contains only the code, with no sample data or saved connection files.

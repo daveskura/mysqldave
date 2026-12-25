@@ -3,20 +3,18 @@
 
   File Description: replaceo
 """
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
+import csv
 import os
-import sys
 import getpass
 import mysql.connector
-from datetime import *
+from datetime import datetime
 import time
 from garbledave_package.garbledave import garbledave
 import logging
-load_dotenv()
 
-logging.basicConfig(level=logging.ERROR)
 def main():
-        load_dotenv()
+        logging.basicConfig(level=logging.ERROR)
         mydb = mysql_db()
 
         data = mydb.query("""
@@ -57,7 +55,8 @@ class dbconnection_details:
 
         def loadSettingsFromFile(self):
                 # First load environment defaults.
-                load_dotenv()
+                # Look in the folder the program runs from, not where this package is installed.
+                load_dotenv(find_dotenv(usecwd=True))
 
                 self.DB_USERNAME = os.getenv('MYSQLDAVE_DB_USERNAME', '')
                 self.DB_USERPWD = os.getenv('MYSQLDAVE_DB_PASSWORD', '')
@@ -69,7 +68,7 @@ class dbconnection_details:
 
                 # A saved DBA profile takes priority over .env.
                 try:
-                        with open('.schemawiz_config2', 'r') as f:
+                        with open('.schemawiz_config2', 'r', encoding='utf-8') as f:
                                 connectionfiledata = f.read()
 
                         for connectionline in connectionfiledata.splitlines():
@@ -79,12 +78,13 @@ class dbconnection_details:
                                 connectionstr = garbledave().ungarbleit(connectionline)
                                 connarr = connectionstr.split(' - ')
 
-                                if len(connarr) == 6 and connarr[0] == self.DSN:
+                                if len(connarr) >= 6 and connarr[0] == self.DSN:
                                         self.DB_USERNAME = connarr[1]
-                                        self.DB_USERPWD = connarr[2]
-                                        self.DB_HOST = connarr[3]
-                                        self.DB_PORT = connarr[4]
-                                        self.DB_NAME = connarr[5]
+                                        # the password itself may contain ' - '
+                                        self.DB_USERPWD = ' - '.join(connarr[2:-3])
+                                        self.DB_HOST = connarr[-3]
+                                        self.DB_PORT = connarr[-2]
+                                        self.DB_NAME = connarr[-1]
                                         self.settings_loaded_from_file = True
                                         break
 
@@ -155,9 +155,11 @@ class mysql_db:
                 self.db_conn_dets = dbconnection_details(self.DSN)
                 self.dbconn = None
                 self.cur = None
+                self.explicit_details = False   # True once the caller supplies the login, even with a blank password
 
                 if DB_USERPWD != 'no-password-supplied':
                         self.db_conn_dets.DB_USERPWD = DB_USERPWD                       #if you pass in a password it overwrites the stored pwd
+                        self.explicit_details = True
 
                 if DB_SCHEMA != 'no-schema-supplied':
                         self.db_conn_dets.DB_SCHEMA = DB_SCHEMA                 #if you pass in a schema it overwrites the stored schema
@@ -194,12 +196,13 @@ SELECT  column_name
     ,CAST(column_comment as char(255)) as column_comment
 
 FROM INFORMATION_SCHEMA.COLUMNS isc
-WHERE upper(table_schema) = upper('""" + dbname + """') and
-    upper(table_name) = upper('""" + tablename + """')
+WHERE upper(table_schema) = upper(%s) and
+    upper(table_name) = upper(%s)
 ORDER BY ordinal_position
                 """
 
-                data = self.query(sql)
+                self.execute(sql,(dbname,tablename))
+                data = self.cur.fetchall()
                 for row in data:
                         fld = tfield()
                         fld.table_name = tablename
@@ -290,8 +293,16 @@ ORDER BY ordinal_position
                         f.close()
 
         def savepwd(self,pwd):
-                self.db_conn_dets.savepwd(pwd)
+                """Update the password and save the current connection profile locally."""
                 self.db_conn_dets.DB_USERPWD = pwd
+                if self.db_conn_dets.DB_USERNAME and self.db_conn_dets.DB_HOST and self.db_conn_dets.DB_PORT:
+                        self.db_conn_dets.saveConnectionDefaults(
+                                self.db_conn_dets.DB_USERNAME,
+                                self.db_conn_dets.DB_USERPWD,
+                                self.db_conn_dets.DB_HOST,
+                                self.db_conn_dets.DB_PORT,
+                                self.db_conn_dets.DB_NAME
+                        )
 
         def saveConnectionDefaults(self,DB_USERNAME,DB_USERPWD,DB_HOST,DB_PORT,DB_NAME):
                 self.db_conn_dets.saveConnectionDefaults(DB_USERNAME,DB_USERPWD,DB_HOST,DB_PORT,DB_NAME)
@@ -304,6 +315,7 @@ ORDER BY ordinal_position
                 self.db_conn_dets.DB_PORT = DB_PORT
                 self.db_conn_dets.DB_NAME = DB_NAME
                 self.db_conn_dets.DB_SCHEMA = ''
+                self.explicit_details = True
                 self.connect()
 
         def is_an_int(self,prm):
@@ -317,36 +329,26 @@ ORDER BY ordinal_position
 
         def export_query_to_str(self,qry,szdelimiter=','):
                 self.execute(qry)
-                f = ''
-                sz = ''
-                for k in [i[0] for i in self.cur.description]:
-                        sz += k + szdelimiter
-                f += sz[:-1] + '\n'
-
+                lines = [szdelimiter.join([i[0] for i in self.cur.description])]
                 for row in self.cur:
-                        sz = ''
-                        for i in range(0,len(self.cur.description)):
-                                sz += str(row[i])+ szdelimiter
+                        lines.append(szdelimiter.join([str(val) for val in row]))
 
-                        f += sz[:-1] + '\n'
+                return '\n'.join(lines) + '\n'
 
-                return f
-
-        def export_query_to_csv(self,qry,csv_filename,szdelimiter=','):
+        def export_query_to_csv(self,qry,csv_filename,szdelimiter=',',encoding=None):
+                """Write query results to a file, quoting values only where the csv format needs it."""
                 self.execute(qry)
-                f = open(csv_filename,'w')
-                sz = ''
-                for k in [i[0] for i in self.cur.description]:
-                        sz += k + szdelimiter
-                f.write(sz[:-1] + '\n')
-
-                for row in self.cur:
-                        sz = ''
-                        for i in range(0,len(self.cur.description)):
-                                sz += str(row[i])+ szdelimiter
-
-                        f.write(sz[:-1] + '\n')
-
+                hdrs = [i[0] for i in self.cur.description]
+                with open(csv_filename,'w',newline='',encoding=encoding) as f:
+                        if len(szdelimiter) == 1:
+                                writer = csv.writer(f,delimiter=szdelimiter,lineterminator=os.linesep)
+                                writer.writerow(hdrs)
+                                for row in self.cur:
+                                        writer.writerow([str(val) for val in row])
+                        else:   # the csv module only supports single character delimiters
+                                f.write(szdelimiter.join(hdrs) + os.linesep)
+                                for row in self.cur:
+                                        f.write(szdelimiter.join([str(val) for val in row]) + os.linesep)
 
         def export_table_to_csv(self,csvfile,tblname,szdelimiter=','):
                 if not self.does_table_exist(tblname):
@@ -376,120 +378,146 @@ ORDER BY ordinal_position
                 return newstr
 
 
-        def load_csv_to_table(self,csvfile,tblname,withtruncate=True,szdelimiter=',',fields='',withextrafields={}):
+        def split_table_name(self,tblname):
+                """Return (schema, table), using the connected database when no schema is given."""
+                if '.' in tblname:
+                        return tuple(tblname.split('.',1))
+                return self.db_conn_dets.DB_NAME, tblname
+
+        def read_csv_rows(self,f,szdelimiter):
+                """Yield (line number, values) for each non blank row."""
+                if len(szdelimiter) == 1:
+                        reader = csv.reader(f,delimiter=szdelimiter,skipinitialspace=True)
+                        for row in reader:
+                                if any(val.strip() for val in row):
+                                        yield reader.line_num, row
+                else:   # the csv module only supports single character delimiters
+                        for linenbr, line in enumerate(f,1):
+                                if line.strip() != '':
+                                        yield linenbr, line.rstrip('\r\n').split(szdelimiter)
+
+        def match_column(self,hdr,fields_by_name):
+                """Find the table column for a csv heading, or None."""
+                hdr = hdr.strip()
+                with_digits = ''.join([ch for ch in hdr.replace(' ','_') if ch == '_' or (ch.isascii() and ch.isalnum())])
+                for name in (hdr, with_digits, self.clean_column_name(hdr)):
+                        if name.lower() in fields_by_name:
+                                return fields_by_name[name.lower()]
+                return None
+
+        def csv_value(self,text,fld):
+                """Convert csv text to the value to insert into this column."""
+                val = text.strip()
+                if val.lower() in ('none','null'):
+                        return None
+
+                data_type = fld.data_type.strip().lower() if fld else ''
+                if fld is None or data_type.endswith(('char','text','blob','binary')):
+                        return val
+                if val == '':
+                        return None
+                if val.lower() in ('true','false') and data_type in ('tinyint','smallint','int','bigint','bit'):
+                        return int(val.lower() == 'true')
+                if data_type == 'bit':
+                        return int(val)
+                return val
+
+        def load_csv_to_table(self,csvfile,tblname,withtruncate=True,szdelimiter=',',fields='',withextrafields={},encoding=None):
+                """Load a csv file with a heading row into an existing table.
+
+                The file is checked before the table is truncated, so a missing or
+                malformed file leaves the existing rows alone.
+                """
                 self.delimiter = szdelimiter
-                table_fields = self.getfielddefs(self.db_conn_dets.DB_NAME,tblname)
 
                 if not self.does_table_exist(tblname):
                         raise Exception('Table does not exist.  Create table first')
 
+                table_fields = self.getfielddefs(*self.split_table_name(tblname))
+                fields_by_name = {fld.column_name.lower(): fld for fld in table_fields}
+                extravalues = list(withextrafields.values())
+
+                # check the whole file first
+                with open(csvfile,'r',newline='',encoding=encoding) as f:
+                        rows = self.read_csv_rows(f,szdelimiter)
+                        _, hdrs = next(rows,(0,None))
+                        if hdrs is None:
+                                raise ValueError(csvfile + ' is empty')
+                        for linenbr, row in rows:
+                                if len(row) != len(hdrs):
+                                        raise ValueError(csvfile + ' line ' + str(linenbr) + ' has ' + str(len(row)) + ' values but the heading has ' + str(len(hdrs)))
+
+                if fields != '':
+                        column_sql = fields
+                        columns = [fields_by_name.get(name.strip().strip('`').lower()) for name in fields.split(',')]
+                        if len(columns) != len(extravalues) + len(hdrs):
+                                raise ValueError('fields names ' + str(len(columns)) + ' columns but there are ' + str(len(extravalues) + len(hdrs)) + ' values in each row')
+                else:
+                        names = list(withextrafields) + hdrs
+                        columns = [self.match_column(name,fields_by_name) for name in names]
+                        missing = [name for name, fld in zip(names,columns) if fld is None]
+                        if missing:
+                                raise ValueError('No matching column in ' + tblname + ' for: ' + ', '.join(missing))
+                        column_sql = ','.join(['`' + fld.column_name.replace('`','``') + '`' for fld in columns])
+
+                # date columns can hold their csv date format in the column comment, such as [%Y/%m/%d]
+                placeholders = []
+                formats = []
+                for fld in columns:
+                        dt_fmt = ''
+                        if fld and fld.data_type.strip().lower() in ('date','datetime','timestamp'):
+                                dt_fmt = self.getbetween(fld.comment or '','[',']').strip()
+                        formats.append(dt_fmt)
+                        placeholders.append('str_to_date(%s,%s)' if dt_fmt else '%s')
+
+                isqlhdr = 'INSERT INTO ' + tblname + '(' + column_sql + ') VALUES '
+                rowsql = '(' + ','.join(placeholders) + ')'
 
                 if withtruncate:
                         self.execute('TRUNCATE TABLE ' + tblname)
 
+                rowcount = 0
+                params = []
+                with open(csvfile,'r',newline='',encoding=encoding) as f:
+                        rows = self.read_csv_rows(f,szdelimiter)
+                        next(rows)
+                        for _, row in rows:
+                                values = extravalues + [self.csv_value(val,fld) for val, fld in zip(row,columns[len(extravalues):])]
+                                for val, dt_fmt in zip(values,formats):
+                                        params.append(val)
+                                        if dt_fmt:
+                                                params.append(dt_fmt)
+                                rowcount += 1
+                                if rowcount == 500:
+                                        self.execute(isqlhdr + ','.join([rowsql] * rowcount),params)
+                                        rowcount = 0
+                                        params = []
 
-                f = open(csvfile,'r')
-                hdrs = f.read(1000).split('\n')[0].strip().split(szdelimiter)
-                f.close()
-
-                isqlhdr = 'INSERT INTO ' + tblname + '('
-
-                if fields != '':
-                        isqlhdr += fields       + ') VALUES '
-                else:
-                        for i in range(0,len(hdrs)):
-                                isqlhdr += self.clean_column_name(hdrs[i]) + ','
-                        isqlhdr = isqlhdr[:-1] + ') VALUES '
-
-                skiprow1 = 0
-                batchcount = 0
-                ilines = ''
-
-                with open(csvfile) as myfile:
-                        for line in myfile:
-                                if line.strip()!='':
-                                        if skiprow1 == 0:
-                                                skiprow1 = 1
-                                        else:
-                                                batchcount += 1
-                                                unquotedline = self.handledblquotes(line.rstrip("\n"))
-                                                row = unquotedline.split(szdelimiter)
-                                                newline = "("
-                                                for var in withextrafields:
-                                                        newline += "'" + withextrafields[var]  + "',"
-
-                                                for j in range(0,len(row)):
-                                                        #print(table_fields[j].data_type.strip().lower())
-                                                        #print(table_fields[j].comment)
-                                                        #print(self.getbetween(table_fields[j].comment,'[',']'))
-
-                                                        if row[j].lower() == 'none' or row[j].lower() == 'null':
-                                                                newline += "NULL,"
-                                                        else:
-                                                                if table_fields[j].data_type.strip().lower() == 'date':
-                                                                        dt_fmt = self.getbetween(table_fields[j].comment,'[',']')
-                                                                        if dt_fmt.strip() != '':
-                                                                                newline += "str_to_date('" + self.clean_text(row[j]) + "','" + dt_fmt + "'),"
-                                                                        else:
-                                                                                newline += "'" + self.clean_text(row[j]) + "',"
-
-                                                                elif table_fields[j].data_type.strip().lower() == 'timestamp':
-                                                                        dt_fmt = self.getbetween(table_fields[j].comment,'[',']')
-                                                                        if dt_fmt.strip() != '':
-                                                                                newline += "str_to_date('" + self.clean_text(row[j]) + "','" + dt_fmt + "'),"
-                                                                        else:
-                                                                                newline += "'" + self.clean_text(row[j]) + "',"
-
-                                                                elif table_fields[j].Need_Quotes == 'QUOTE':
-                                                                        newline += "'" + self.clean_text(row[j]).replace("'",'').replace('"','') + "',"
-                                                                else:
-                                                                        val = self.clean_text(row[j]).replace("'",'').replace('"','')
-                                                                        if val == '':
-                                                                                newline += "NULL,"
-                                                                        else:
-                                                                                newline += val + ","
-
-
-                                                ilines += newline[:-1] + '),'
-
-                                                if batchcount > 500:
-                                                        qry = isqlhdr + ilines[:-1]
-                                                        #print(qry)
-                                                        #sys.exit(0)
-                                                        batchcount = 0
-                                                        ilines = ''
-                                                        self.execute(qry)
-
-                if batchcount > 0:
-                        qry = isqlhdr + ilines[:-1]
-                        batchcount = 0
-                        ilines = ''
-                        self.execute(qry)
+                if rowcount > 0:
+                        self.execute(isqlhdr + ','.join([rowsql] * rowcount),params)
 
         def does_table_exist(self,tblname):
-                self.connect()
-
-                if tblname.find('.') > -1:
-                        this_schema = tblname.split('.')[0]
-                        this_tbl = tblname.split('.')[1]
-                else:
-                        this_schema = self.db_conn_dets.DB_NAME
-                        this_tbl = tblname
-
-                sql = """
+                self.execute("""
 SELECT count(*)
 FROM information_schema.tables
-WHERE upper(table_schema) = upper('""" + this_schema + """') and upper(table_name)=upper('""" + this_tbl + """')
-                """
-                if self.queryone(sql) == 0:
-                        return False
-                else:
-                        return True
-
+WHERE upper(table_schema) = upper(%s) and upper(table_name) = upper(%s)
+                """,self.split_table_name(tblname))
+                return self.cur.fetchall()[0][0] > 0
 
         def close(self):
-                if self.dbconn.is_connected():
-                        self.dbconn.close()
+                """Close the connection safely; this is also valid before connect()."""
+                if self.dbconn is not None:
+                        try:
+                                if self.dbconn.is_connected():
+                                        self.dbconn.close()
+                        finally:
+                                self.dbconn = None
+                                self.cur = None
+
+        def _ensure_connected(self):
+                """Open a connection when one does not exist or is no longer active."""
+                if self.dbconn is None or not self.dbconn.is_connected():
+                        self.connect()
 
         def ask_for_database_details(self):
                 print('Asking about DSN: ' + self.DSN)
@@ -500,13 +528,16 @@ WHERE upper(table_schema) = upper('""" + this_schema + """') and upper(table_nam
                 self.db_conn_dets.DB_USERNAME = input('DB_USERNAME: ')
                 self.db_conn_dets.DB_USERPWD = getpass.getpass('DB_USERPWD: ')
 
-                if not self.db_conn_dets.DB_USERNAME or not self.db_conn_dets.DB_USERPWD:
-                        raise ValueError('Database username and password are required.')
+                if not self.db_conn_dets.DB_USERNAME:
+                        raise ValueError('Database username is required.')
 
         def connect(self):
                 connects_entered = False
+                self.close()    # do not leave an earlier connection open
 
-                if not self.db_conn_dets.DB_USERNAME or not self.db_conn_dets.DB_USERPWD:
+                # a blank password is valid when it was supplied or saved on purpose
+                pwd_known = self.db_conn_dets.DB_USERPWD or self.explicit_details or self.db_conn_dets.settings_loaded_from_file
+                if not self.db_conn_dets.DB_USERNAME or not pwd_known:
                         self.ask_for_database_details()
                         connects_entered = True
 
@@ -542,9 +573,7 @@ WHERE upper(table_schema) = upper('""" + this_schema + """') and upper(table_nam
                         raise RuntimeError(f'MySQL connection failed: {e}') from e
 
         def query(self,qry):
-                if not self.dbconn.is_connected():
-                        self.connect()
-
+                self._ensure_connected()
                 self.execute(qry)
                 all_rows_of_data = self.cur.fetchall()
                 return all_rows_of_data
@@ -554,26 +583,29 @@ WHERE upper(table_schema) = upper('""" + this_schema + """') and upper(table_nam
                 committed = True
                 #self.dbconn.commit()
 
-        def execute(self,qry):
+        def execute(self,qry,params=None):
+                """Run a query.  Pass values for %s placeholders in params."""
                 try:
                         begin_at = time.time() * 1000
-                        if not self.dbconn.is_connected():
-                                self.connect()
-                        self.cur.execute(qry)
+                        self._ensure_connected()
+                        if params is None:
+                                self.cur.execute(qry)
+                        else:
+                                self.cur.execute(qry,params)
 
                         end_at = time.time() * 1000
 
                         duration = end_at - begin_at
                         self.logquery(qry,duration)
                 except Exception as e:
-                        raise Exception("SQL ERROR:\n\n" + str(e))
+                        raise Exception("SQL ERROR:\n\n" + str(e)) from e
 
         def queryone(self,select_one_fld):
                 try:
-                        if not self.dbconn.is_connected():
-                                self.connect()
+                        self._ensure_connected()
                         self.execute(select_one_fld)
                         retval=self.cur.fetchone()
+                        self.cur.fetchall()     # clear any other rows so the next query can run
                         return retval[0]
                 except Exception as e:
                         raise Exception("SQL ERROR:\n\n" + str(e))
