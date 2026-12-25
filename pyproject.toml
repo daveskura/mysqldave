@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling","mysql.connector","garbledave_package"]
+requires = ["hatchling"]
 
 build-backend = "hatchling.build"
 
@@ -8,12 +8,13 @@ name = "mysqldave_package"
 version = "2.0.6"
 dependencies = [
   'mysql-connector-python >= 8.0.32',
-  'garbledave_package >= 1.0.0'
+  'garbledave_package >= 1.0.0',
+  'python-dotenv >= 1.0.0'
 ]
 authors = [
   { name="Dave Skura", email="dskura@gmail.com" },
 ]
-description = "A wrapper for simplified Postgres usage using mysql.connector."
+description = "A wrapper for simplified MySQL usage using mysql.connector."
 readme = "README.md"
 requires-python = ">=3.7"
 
@@ -25,4 +26,4 @@ classifiers = [
 
 [project.urls]
 "Homepage" = "https://github.com/daveskura/mysqldave"
-"Author Linkedin" = "https://www.linkedin.com/in/2166883"
+"Author Linkedin" = "https://www.linkedin.com/in/daveskura"

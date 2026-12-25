@@ -1,2 +1,12 @@
 
 tests/.pwd
+.env
+.env.*
+!.env.example
+.schemawiz_config2
+.querylog
+
+tests/.schemawiz_config2
+
+__pycache__/
+*.py[cod]
