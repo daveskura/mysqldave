@@ -7,6 +7,8 @@ from dotenv import find_dotenv, load_dotenv
 import csv
 import os
 import getpass
+import locale
+import re
 import mysql.connector
 from datetime import datetime
 import time
@@ -36,6 +38,16 @@ def main():
 
         print(data)
         mydb.close()
+
+def text_encoding(filename):
+        """Return utf-8 when the file is valid utf-8, otherwise this computer's own encoding."""
+        try:
+                with open(filename,'r',encoding='utf-8-sig') as f:
+                        while f.read(1024 * 1024):
+                                pass
+                return 'utf-8-sig'
+        except UnicodeDecodeError:
+                return locale.getpreferredencoding(False)
 
 class dbconnection_details:
         def __init__(self,DSN):
@@ -68,7 +80,7 @@ class dbconnection_details:
 
                 # A saved DBA profile takes priority over .env.
                 try:
-                        with open('.schemawiz_config2', 'r', encoding='utf-8') as f:
+                        with open('.schemawiz_config2', 'r', encoding=text_encoding('.schemawiz_config2')) as f:
                                 connectionfiledata = f.read()
 
                         for connectionline in connectionfiledata.splitlines():
@@ -94,7 +106,7 @@ class dbconnection_details:
                         logging.exception('Unable to read saved database settings.')
 
         def dbconnectionstr(self):
-                return 'dsn=' + self.DSN + '; usr=' + self.DB_USERNAME + '; svr=' + self.DB_HOST + '; port=' + self.DB_PORT + '; DB Name=' + self.DB_NAME
+                return 'dsn=' + self.DSN + '; usr=' + self.DB_USERNAME + '; svr=' + self.DB_HOST + '; port=' + str(self.DB_PORT) + '; DB Name=' + self.DB_NAME
 
         def saveConnectionDefaults(self, DB_USERNAME='unknown', DB_USERPWD='unknown', DB_HOST='unknown', DB_PORT='unknown', DB_NAME='unknown'):
 
@@ -110,7 +122,7 @@ class dbconnection_details:
                 saved_lines = []
 
                 try:
-                        with open('.schemawiz_config2', 'r', encoding='utf-8') as f:
+                        with open('.schemawiz_config2', 'r', encoding=text_encoding('.schemawiz_config2')) as f:
                                 for line in f:
                                         line = line.rstrip('\r\n')
                                         if not line:
@@ -150,7 +162,7 @@ class mysql_db:
                 """List the saved connections and return the DSN the user picks."""
                 dsnlist = []
                 try:
-                        with open('.schemawiz_config2','r',encoding='utf-8') as f:
+                        with open('.schemawiz_config2','r',encoding=text_encoding('.schemawiz_config2')) as f:
                                 connectionlines = f.read().splitlines()
                 except FileNotFoundError:
                         connectionlines = []
@@ -195,6 +207,7 @@ class mysql_db:
                 self.db_conn_dets = dbconnection_details(self.DSN)
                 self.dbconn = None
                 self.cur = None
+                self.replacing_rows = False     # True while a csv load has uncommitted changes
                 self.explicit_details = False   # True once the caller supplies the login, even with a blank password
 
                 if DB_USERPWD != 'no-password-supplied':
@@ -311,26 +324,19 @@ ORDER BY ordinal_position
                         start_dtm = startdy + ' ' + starttm
                         preline = start_dtm + '\nduration=' + str(duration) + '\n'
 
-                        log_contents=''
+                        # the query has already run, so a logging problem must not look like a failed query
                         try:
-                                f = open('.querylog','r')
-                                log_contents = f.read()
-                                f.close()
-                        except:
-                                pass
+                                logs = []
+                                if os.path.exists('.querylog'):
+                                        with open('.querylog','r',encoding='utf-8',errors='replace') as f:
+                                                logs = f.read().splitlines()
 
-                        logs = log_contents.splitlines()
-
-                        logs.insert(0,preline + logline + '\n ------------ ')
-                        f = open('.querylog','w+')
-                        numlines = 0
-                        for line in logs:
-                                numlines += 1
-                                f.write(line + '\n')
-                                if numlines > self.max_loglines:
-                                        break
-
-                        f.close()
+                                logs.insert(0,preline + logline + '\n ------------ ')
+                                with open('.querylog','w',encoding='utf-8',errors='replace') as f:
+                                        for line in logs[:self.max_loglines + 1]:
+                                                f.write(line + '\n')
+                        except OSError:
+                                logging.exception('Unable to write to .querylog')
 
         def savepwd(self,pwd):
                 """Update the password and save the current connection profile locally."""
@@ -375,20 +381,27 @@ ORDER BY ordinal_position
 
                 return '\n'.join(lines) + '\n'
 
-        def export_query_to_csv(self,qry,csv_filename,szdelimiter=',',encoding=None):
-                """Write query results to a file, quoting values only where the csv format needs it."""
+        def export_query_to_csv(self,qry,csv_filename,szdelimiter=',',encoding='utf-8'):
+                """Write query results to a file, quoting values only where the csv format needs it.
+
+                Use encoding='utf-8-sig' for files that will be opened in Excel.
+                """
                 self.execute(qry)
                 hdrs = [i[0] for i in self.cur.description]
-                with open(csv_filename,'w',newline='',encoding=encoding) as f:
-                        if len(szdelimiter) == 1:
-                                writer = csv.writer(f,delimiter=szdelimiter,lineterminator=os.linesep)
-                                writer.writerow(hdrs)
-                                for row in self.cur:
-                                        writer.writerow([str(val) for val in row])
-                        else:   # the csv module only supports single character delimiters
-                                f.write(szdelimiter.join(hdrs) + os.linesep)
-                                for row in self.cur:
-                                        f.write(szdelimiter.join([str(val) for val in row]) + os.linesep)
+                try:
+                        with open(csv_filename,'w',newline='',encoding=encoding) as f:
+                                if len(szdelimiter) == 1:
+                                        writer = csv.writer(f,delimiter=szdelimiter,lineterminator=os.linesep)
+                                        writer.writerow(hdrs)
+                                        for row in self.cur:
+                                                writer.writerow([str(val) for val in row])
+                                else:   # the csv module only supports single character delimiters
+                                        f.write(szdelimiter.join(hdrs) + os.linesep)
+                                        for row in self.cur:
+                                                f.write(szdelimiter.join([str(val) for val in row]) + os.linesep)
+                except Exception:
+                        self.cur.fetchall()     # clear the unread rows so the next query can run
+                        raise
 
         def export_table_to_csv(self,csvfile,tblname,szdelimiter=','):
                 if not self.does_table_exist(tblname):
@@ -462,11 +475,36 @@ ORDER BY ordinal_position
                         return int(val)
                 return val
 
+        def date_format(self,fld):
+                """Return the csv date format from a column comment such as [%Y/%m/%d], or ''."""
+                if fld and fld.data_type.strip().lower() in ('date','datetime','timestamp'):
+                        found = re.search(r'\[([^\]]*%[^\]]*)\]',fld.comment or '')
+                        if found:
+                                return found.group(1).strip()
+                return ''
+
+        def check_rows_can_be_replaced(self,tblname):
+                """Refuse, as TRUNCATE does, when other tables have foreign keys to this one.
+
+                DELETE could otherwise cascade and remove rows from those tables.
+                """
+                schema, table = self.split_table_name(tblname)
+                self.execute("""
+SELECT count(*)
+FROM information_schema.referential_constraints
+WHERE @@foreign_key_checks = 1 and
+    upper(unique_constraint_schema) = upper(%s) and upper(referenced_table_name) = upper(%s) and
+    not (upper(constraint_schema) = upper(%s) and upper(table_name) = upper(%s))
+                """,(schema,table,schema,table))
+                if self.cur.fetchall()[0][0] > 0:
+                        raise Exception('Cannot replace the rows in ' + tblname + ' because other tables have foreign keys to it')
+
         def load_csv_to_table(self,csvfile,tblname,withtruncate=True,szdelimiter=',',fields='',withextrafields={},encoding=None):
                 """Load a csv file with a heading row into an existing table.
 
-                The file is checked before the table is truncated, so a missing or
-                malformed file leaves the existing rows alone.
+                withtruncate replaces the existing rows.  The load is one transaction, so
+                if any row fails the table is left as it was.  Tables that do not support
+                transactions, such as MyISAM, cannot be put back.
                 """
                 self.delimiter = szdelimiter
 
@@ -476,6 +514,9 @@ ORDER BY ordinal_position
                 table_fields = self.getfielddefs(*self.split_table_name(tblname))
                 fields_by_name = {fld.column_name.lower(): fld for fld in table_fields}
                 extravalues = list(withextrafields.values())
+
+                if encoding is None:
+                        encoding = text_encoding(csvfile)
 
                 # check the whole file first
                 with open(csvfile,'r',newline='',encoding=encoding) as f:
@@ -504,9 +545,7 @@ ORDER BY ordinal_position
                 placeholders = []
                 formats = []
                 for fld in columns:
-                        dt_fmt = ''
-                        if fld and fld.data_type.strip().lower() in ('date','datetime','timestamp'):
-                                dt_fmt = self.getbetween(fld.comment or '','[',']').strip()
+                        dt_fmt = self.date_format(fld)
                         formats.append(dt_fmt)
                         placeholders.append('str_to_date(%s,%s)' if dt_fmt else '%s')
 
@@ -514,27 +553,59 @@ ORDER BY ordinal_position
                 rowsql = '(' + ','.join(placeholders) + ')'
 
                 if withtruncate:
-                        self.execute('TRUNCATE TABLE ' + tblname)
+                        self.check_rows_can_be_replaced(tblname)
 
-                rowcount = 0
-                params = []
-                with open(csvfile,'r',newline='',encoding=encoding) as f:
-                        rows = self.read_csv_rows(f,szdelimiter)
-                        next(rows)
-                        for _, row in rows:
-                                values = extravalues + [self.csv_value(val,fld) for val, fld in zip(row,columns[len(extravalues):])]
-                                for val, dt_fmt in zip(values,formats):
-                                        params.append(val)
-                                        if dt_fmt:
-                                                params.append(dt_fmt)
-                                rowcount += 1
-                                if rowcount == 500:
-                                        self.execute(isqlhdr + ','.join([rowsql] * rowcount),params)
-                                        rowcount = 0
-                                        params = []
+                # SET autocommit is used because START TRANSACTION would release LOCK TABLES.
+                # If the caller already turned autocommit off, the commit is left to them.
+                own_transaction = self.dbconn.autocommit
+                try:
+                        if own_transaction:
+                                self.execute('SET autocommit = 0')
+                        self.replacing_rows = True
 
-                if rowcount > 0:
-                        self.execute(isqlhdr + ','.join([rowsql] * rowcount),params)
+                        if withtruncate:
+                                self.execute('DELETE FROM ' + tblname)
+
+                        rowcount = 0
+                        params = []
+                        with open(csvfile,'r',newline='',encoding=encoding) as f:
+                                rows = self.read_csv_rows(f,szdelimiter)
+                                next(rows)
+                                for _, row in rows:
+                                        values = extravalues + [self.csv_value(val,fld) for val, fld in zip(row,columns[len(extravalues):])]
+                                        for val, dt_fmt in zip(values,formats):
+                                                params.append(val)
+                                                if dt_fmt:
+                                                        params.append(dt_fmt)
+                                        rowcount += 1
+                                        if rowcount == 500:
+                                                self.execute(isqlhdr + ','.join([rowsql] * rowcount),params)
+                                                rowcount = 0
+                                                params = []
+
+                        if rowcount > 0:
+                                self.execute(isqlhdr + ','.join([rowsql] * rowcount),params)
+
+                        if own_transaction:
+                                self.execute('COMMIT')
+                except Exception:
+                        self.replacing_rows = False
+                        if own_transaction:
+                                self.undo_load()
+                        raise
+
+                self.replacing_rows = False
+                if own_transaction:
+                        self.execute('SET autocommit = 1')
+
+        def undo_load(self):
+                """Roll back a failed load."""
+                try:
+                        self.cur.execute('ROLLBACK')
+                        self.cur.execute('SET autocommit = 1')
+                except Exception:
+                        # the connection is gone or unusable; MySQL rolls back when it closes
+                        self.close()
 
         def does_table_exist(self,tblname):
                 self.execute("""
@@ -557,6 +628,8 @@ WHERE upper(table_schema) = upper(%s) and upper(table_name) = upper(%s)
         def _ensure_connected(self):
                 """Open a connection when one does not exist or is no longer active."""
                 if self.dbconn is None or not self.dbconn.is_connected():
+                        if self.replacing_rows:
+                                raise RuntimeError('The connection was lost while loading, so no rows were changed')
                         self.connect()
 
         def ask_for_database_details(self):
@@ -634,21 +707,23 @@ WHERE upper(table_schema) = upper(%s) and upper(table_name) = upper(%s)
                                 self.cur.execute(qry,params)
 
                         end_at = time.time() * 1000
-
-                        duration = end_at - begin_at
-                        self.logquery(qry,duration)
                 except Exception as e:
                         raise Exception("SQL ERROR:\n\n" + str(e)) from e
 
+                self.logquery(qry,end_at - begin_at)
+
         def queryone(self,select_one_fld):
+                """Return the first value of the first row.  Raises an exception if there are no rows."""
+                self.execute(select_one_fld)
                 try:
-                        self._ensure_connected()
-                        self.execute(select_one_fld)
-                        retval=self.cur.fetchone()
+                        retval = self.cur.fetchone()
                         self.cur.fetchall()     # clear any other rows so the next query can run
-                        return retval[0]
                 except Exception as e:
-                        raise Exception("SQL ERROR:\n\n" + str(e))
+                        raise Exception("SQL ERROR:\n\n" + str(e)) from e
+
+                if retval is None:
+                        raise Exception("SQL ERROR:\n\nThe query returned no rows")
+                return retval[0]
 
 if __name__ == '__main__':
         main()

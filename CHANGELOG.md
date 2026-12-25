@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.1
+
+### Fixed
+- `load_csv_to_table()` loads in one transaction. If MySQL rejects a row or the connection drops, the table is left as it was.
+- Text outside the Windows character set, such as Chinese, no longer stops a csv export or makes a logged query look as if it failed.
+- A `datetime` column comment such as `[UTC]` is no longer mistaken for a date format.
+- `dbstr()` works when the port is a number.
+- `queryone()` says so when the query returns no rows.
+- Saved connection files with accented characters written by older versions can be read.
+
+### Changed
+- csv exports are written as UTF-8. Use `encoding='utf-8-sig'` for files that will be opened in Excel.
+- csv files are read as UTF-8, or in the computer's own encoding if they are not valid UTF-8.
+- Replacing rows uses `DELETE` instead of `TRUNCATE`, so automatic ids continue from the last value instead of restarting at 1, and delete triggers run.
+
 ## 2.2.0
 
 ### Fixed
