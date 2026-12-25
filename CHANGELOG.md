@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The package details now say GPL v3, matching the LICENSE file. They said MIT by mistake.
+
 ## 2.2.1
 
 ### Fixed

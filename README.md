@@ -13,3 +13,6 @@ https://github.com/daveskura/mysqldave/blob/main/QuickStart.md
 
 ### Methods
 https://github.com/daveskura/mysqldave/blob/main/methods.md
+
+### License
+GNU General Public License v3. See [LICENSE](https://github.com/daveskura/mysqldave/blob/main/LICENSE).
