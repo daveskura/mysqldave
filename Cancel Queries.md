@@ -1,22 +1,35 @@
-# using mysqladmin 
+# Cancel queries
 
-mysqladmin -uUSERNAME -pPASSWORD pr
+Find the query's id first, then stop it.
 
-mysqladmin -uUSERNAME -pPASSWORD kill pid
+### In SQL
 
-# using psql
+```sql
+SHOW FULL PROCESSLIST;
 
-mysql -uusername -p  -hhostname
+KILL QUERY 9255451;   -- stops the query and keeps the connection
+KILL 9255451;         -- closes the connection
+```
 
-mysql> SHOW processlist;
+On Amazon RDS:
 
-mysql> show full processlist;
+```sql
+CALL mysql.rds_kill_query(9255451);   -- stops the query
+CALL mysql.rds_kill(9255451);         -- closes the connection
+```
 
-mysql> kill 9255451;
+### With mysqladmin
 
-# in sql
+This closes the connection. You are asked for the password.
 
-select * from jos_users, jos_comprofiler;
+```
+mysqladmin -u USERNAME -p processlist
 
-CALL mysql.rds_kill(9255451);
+mysqladmin -u USERNAME -p kill 9255451
+```
 
+### Open the mysql command line
+
+```
+mysql -u USERNAME -p -h HOSTNAME
+```

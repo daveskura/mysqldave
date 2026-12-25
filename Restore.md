@@ -1,12 +1,27 @@
-# using mysql to restore from mysqldump
+# Backup and restore
 
-	mysql -u  database_username  database_name -p < database_backup_file.sql
+You are asked for the password in each case.
 
-## Restore a Single MySQL Database From a Full MySQL Dump File. 
+### Back up a database
 
-	mysql -u database_username --one-database database_name1 -p < all_databases_backup_file.sql
+```
+mysqldump -u database_username -p database_name > database_backup_file.sql
+```
 
+### Restore a database
 
-# Export and Import a MySQL Database in One Command 
+```
+mysql -u database_username -p database_name < database_backup_file.sql
+```
 
-	mysqldump -u database_username database_name -p | mysql -h remote_host -u remote_database_username remote_database_name -p
+### Restore one database from a full MySQL dump file
+
+```
+mysql -u database_username -p --one-database database_name1 < all_databases_backup_file.sql
+```
+
+### Copy a database to another server in one command
+
+```
+mysqldump -u database_username -p database_name | mysql -h remote_host -u remote_database_username -p remote_database_name
+```

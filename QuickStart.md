@@ -1,107 +1,120 @@
 # Quick Start Guide
 
-### test your database connection on the commandline
+## Connect
+
+Connection details can come from three places. A saved connection is used first, then environment variables or a `.env` file. If neither has a username and password, you are asked for them.
+
+### Answer the prompts
+
+```python
+from mysqldave_package.mysqldave import mysql_db
+
+mydb = mysql_db()
+print(mydb.dbversion())
+mydb.close()
+```
+
+After connecting, you can choose to save the details for next time. The same thing works from the command line:
+
+```
 py -m mysqldave_package.mysqldave
+```
 
-You will be prompted for connection details if they are not saved locally.  You can type in the details when prompted for the test connect and decide to either save them locally or not using the prompts.
+### Use a .env file or environment variables
 
-### Use environment variables or a .env file
+Put these in a file named `.env` in the folder you run your program from, or set them as environment variables:
 
-Put these in a file named .env in the folder you run your program from, or set them as environment variables.  A connection saved with saveConnectionDefaults() takes priority.
+```
+MYSQLDAVE_DB_USERNAME=
+MYSQLDAVE_DB_PASSWORD=
+MYSQLDAVE_DB_HOST=localhost
+MYSQLDAVE_DB_PORT=3306
+MYSQLDAVE_DB_NAME=
+```
 
-    MYSQLDAVE_DB_USERNAME=
-    MYSQLDAVE_DB_PASSWORD=
-    MYSQLDAVE_DB_HOST=localhost
-    MYSQLDAVE_DB_PORT=3306
-    MYSQLDAVE_DB_NAME=
+Keep `.env` out of Git.
 
-### If your MySQL database is installed on your laptop/pc
+### Save the connection details
 
-You can either enter in the password when prompted or save the password locally once using the method saveConnectionDefaults().  Calling this method once creates a .schemawiz_config2 file in the current folder.  The password in it is only lightly scrambled, not encrypted, so keep the file private and out of Git.  After this you don't have to call the saveConnectionDefaults() method again unless the password changes.
+```python
+mydb = mysql_db()
+mydb.saveConnectionDefaults('username', 'password', 'localhost', '3306', 'database')
+print(mydb.dbversion())
+mydb.close()
+```
 
----
+You only need to save once, unless the details change. They go into a file named `.schemawiz_config2` in the current folder. **The password in it is only lightly scrambled, not encrypted.** Keep the file private and out of Git.
 
-#### Try just connecting and follow the prompts:
->
-> from mysqldave_package.mysqldave import mysql_db 
->
-> mydb = mysql_db()
->
-> print(mydb.dbversion())
->
-> mydb.close()
-> 
+### Save more than one connection
 
+Give each connection a name:
 
-### If your MySQL database is installed with other connection details
+```python
+mydb = mysql_db('reporting')
+mydb.saveConnectionDefaults('username', 'password', 'reports.example.com', '3306', 'sales')
+```
 
-Save the connection details locally once using the method saveConnectionDefaults().  Calling this method once creates a .schemawiz_config2 file in the current folder.  The password in it is only lightly scrambled, not encrypted, so keep the file private and out of Git.  After this you don't have to call the saveConnectionDefaults() method again unless the connection details change.
+Use `mysql_db('reporting')` to connect with it later, or `mysql_db('SELECT')` to pick from a list of saved connections.
 
----
->
-> from mysqldave_package.mysqldave import mysql_db 
->
-> mydb = mysql_db()
->
-> mydb.saveConnectionDefaults(DB_USERNAME,DB_USERPWD,DB_HOST,DB_PORT,DB_NAME)
->
-> print(mydb.dbversion())
->
-> mydb.close()
-> 
+Check the spelling of the name. If no connection is saved under it, the `.env` file or environment variables are used instead, which may be a different database. `print(mydb.dbstr())` shows which server will be used.
 
-### Connect and run your queries using execute(qry),query(qry),queryone(qry),export_query_to_str(qry)
+### Connect without saving anything
 
->
-> from mysqldave_package.mysqldave import mysql_db 
->
-> mydb = mysql_db()
->
-> print(mydb.dbversion())
->
-> print(' - - - - - - - - - - - - - - - - - - - - - - - - - - -  \n')
->
-> print('table_count = ' + str(mydb.queryone('SELECT COUNT(*) as table_count FROM INFORMATION_SCHEMA.TABLES')))
->
-> print(' - - - - - - - - - - - - - - - - - - - - - - - - - - -  \n')
-> 
-> qry = """
->
-> SELECT DISTINCT table_catalog as database_name, table_schema as schema 
->
-> FROM INFORMATION_SCHEMA.TABLES
->
-> """
->
-> print(mydb.export_query_to_str(qry,'\t'))
-> 
-> mydb.close()
-> 
+```python
+mydb = mysql_db()
+mydb.useConnectionDetails('username', 'password', 'localhost', '3306', 'database')
+```
 
-### Load a MySQL table from a matching csv file
+## Run queries
 
->
-> from mysqldave_package.mysqldave import mysql_db 
->
-> mydb = mysql_db()
->
-> mydb.load_csv_to_table('customer.csv','customer',True,'\t') # truncate first=True, delimiter=tab
->
-> print('Table loaded')
->
-> mydb.close()
->
+```python
+print(mydb.queryone('SELECT COUNT(*) FROM information_schema.tables'))   # one value
 
-### Export a MySQL table to a csv file
+for row in mydb.query('SELECT name, population FROM world.city LIMIT 5'):  # all rows
+    print(row)
 
->
-> from mysqldave_package.mysqldave import mysql_db 
->
-> mydb = mysql_db()
->
-> mydb.export_table_to_csv('customer.csv','customer','\t') # delimiter=tab
->
-> print('csv file created ')
->
-> mydb.close()
->
+print(mydb.export_query_to_str('SELECT * FROM world.city LIMIT 5', '\t'))  # text with headings
+```
+
+Pass values separately instead of putting them in the SQL, so quotes in them are safe:
+
+```python
+mydb.execute('UPDATE world.city SET population = %s WHERE name = %s', (100000, "St. John's"))
+```
+
+Each statement is committed as it runs.
+
+## Load a csv file into a table
+
+The table must already exist, and the first row of the file must hold the column names.
+
+```python
+mydb.load_csv_to_table('customer.csv', 'customer')                # replaces the rows in the table
+mydb.load_csv_to_table('customer.csv', 'customer', False)         # adds to the rows in the table
+mydb.load_csv_to_table('customer.txt', 'customer', True, '\t')    # tab separated
+```
+
+- Headings are matched to columns by name, in any order. Every heading needs a matching column.
+- If any row is rejected, nothing changes. Tables that do not support transactions, such as MyISAM, cannot be put back.
+- Rows are not replaced in a table that other tables have foreign keys to.
+- `None` and `null`, in any mix of capitals, load as NULL, even in text columns. So do blank dates and numbers.
+- Files are read as UTF-8, or in your computer's own encoding if they are not valid UTF-8. Use `encoding=` to choose one.
+
+If the dates in the file are not written like `2024-01-31`, put their format in square brackets in the column's comment:
+
+```sql
+ALTER TABLE customer MODIFY start_date DATE COMMENT 'first order [%d/%m/%Y]';
+```
+
+MODIFY replaces the whole column definition, so repeat anything else the column has, such as NOT NULL or a default.
+
+## Export to a csv file
+
+```python
+mydb.export_table_to_csv('customer.csv', 'customer')
+mydb.export_query_to_csv('SELECT * FROM customer WHERE active = 1', 'active.csv')
+```
+
+- Files are written as UTF-8. If you will open the file in Excel, use `export_query_to_csv(..., encoding='utf-8-sig')` so accents show correctly.
+- NULL is written as `None`.
+- Binary columns, such as BLOB, are not exported in a form that can be loaded back.

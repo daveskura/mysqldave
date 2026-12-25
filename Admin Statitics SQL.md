@@ -1,3 +1,4 @@
+# Table statistics
 
 ```sql
 -- Check the Statistics in the MySQL database
@@ -14,7 +15,7 @@ ANALYZE TABLE city;
 
 ### Generate stats for a table with Histogram of columns 
 A histogram is an approximation of the data distribution for a column. 
-It can tell you with a reasonably accuray whether your data is skewed or not, 
+It can tell you with a reasonable accuracy whether your data is skewed or not, 
 which in turn will help the database server understand the nature of data it contains
 
 ```sql

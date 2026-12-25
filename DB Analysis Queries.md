@@ -1,3 +1,6 @@
+# Database size and row counts
+
+For InnoDB tables, `table_rows` is an estimate. Use `SELECT COUNT(*)` for an exact count.
 
 ```sql
 -- list tables 
@@ -58,7 +61,5 @@ FROM (
         GROUP BY 1,2,3
         ) L
     ) M
-WHERE table_rows_rnk <=5 or size_bytes_rnk <= 5
-
-
+WHERE table_rows_rnk <=5 or size_bytes_rnk <= 5;
 ```

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The package details now say GPL v3, matching the LICENSE file. They said MIT by mistake.
+- Rewrote the README, Quick Start Guide and method list to match the current version.
+- Corrected the SQL examples for finding and stopping running queries.
 
 ## 2.2.1
 
@@ -43,4 +45,4 @@
 - Importing the package no longer changes your program's logging setup.
 - The package contains only the code, with no sample data or saved connection files.
 
-Keeps the two features added in 2.1.0: `mysql_db('SELECT')` to pick a saved connection, and `usage()`.
+This version keeps the two features added in 2.1.0: `mysql_db('SELECT')` to pick a saved connection, and `usage()`.
