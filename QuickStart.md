@@ -56,7 +56,7 @@ mydb.saveConnectionDefaults('username', 'password', 'reports.example.com', '3306
 
 Use `mysql_db('reporting')` to connect with it later, or `mysql_db('SELECT')` to pick from a list of saved connections.
 
-Check the spelling of the name. If no connection is saved under it, the `.env` file or environment variables are used instead, which may be a different database. `print(mydb.dbstr())` shows which server will be used.
+If no connection is saved under the name, you are asked for the details. The `.env` file and environment variables are only used when you don't give a name. `print(mydb.dbstr())` shows which server will be used.
 
 ### Connect without saving anything
 
@@ -82,7 +82,16 @@ Pass values separately instead of putting them in the SQL, so quotes in them are
 mydb.execute('UPDATE world.city SET population = %s WHERE name = %s', (100000, "St. John's"))
 ```
 
-Each statement is committed as it runs.
+Each statement is committed as it runs. To save several changes together, start a transaction:
+
+```python
+mydb.execute('START TRANSACTION')
+mydb.execute('UPDATE world.city SET population = population - 10 WHERE id = 1')
+mydb.execute('UPDATE world.city SET population = population + 10 WHERE id = 2')
+mydb.commit()
+```
+
+If you close without calling `commit()`, those changes are not saved.
 
 ## Load a csv file into a table
 
@@ -95,7 +104,7 @@ mydb.load_csv_to_table('customer.txt', 'customer', True, '\t')    # tab separate
 ```
 
 - Headings are matched to columns by name, in any order. Every heading needs a matching column.
-- If any row is rejected, nothing changes. Tables that do not support transactions, such as MyISAM, cannot be put back.
+- If any row is rejected or you press Ctrl+C, nothing changes. Tables that do not support transactions, such as MyISAM, cannot be put back.
 - Rows are not replaced in a table that other tables have foreign keys to.
 - `None` and `null`, in any mix of capitals, load as NULL, even in text columns. So do blank dates and numbers.
 - Files are read as UTF-8, or in your computer's own encoding if they are not valid UTF-8. Use `encoding=` to choose one.
@@ -115,6 +124,6 @@ mydb.export_table_to_csv('customer.csv', 'customer')
 mydb.export_query_to_csv('SELECT * FROM customer WHERE active = 1', 'active.csv')
 ```
 
-- Files are written as UTF-8. If you will open the file in Excel, use `export_query_to_csv(..., encoding='utf-8-sig')` so accents show correctly.
+- Files are written as UTF-8. If you will open the file in Excel, add `encoding='utf-8-sig'` so accents show correctly.
 - NULL is written as `None`.
 - Binary columns, such as BLOB, are not exported in a form that can be loaded back.

@@ -7,7 +7,7 @@ from mysqldave_package.mysqldave import mysql_db
 ## Connecting
 
 ### mysql_db(DSN='default', DB_USERPWD=...)
-Uses the connection saved under this name. Underscores in the name are ignored. Pass `'SELECT'` to pick from a list of saved connections. A password given here is used instead of the saved one. It does not connect until it is needed.
+Uses the connection saved under this name. Without a name, it uses the default connection, which can also come from `.env` or environment variables. Underscores in the name are ignored. Pass `'SELECT'` to pick from a list of saved connections. A password given here is used instead of the saved one. It does not connect until it is needed.
 
 ### connect()
 Connects to the database, asking for any missing details. The other methods call it when needed.
@@ -42,7 +42,7 @@ Returns the first value of the first row. Raises an exception if there are no ro
 Runs a statement. Pass values for `%s` placeholders in `params`.
 
 ### commit()
-Does nothing, because each statement is committed as it runs. If you turn autocommit off or start a transaction yourself, use `execute('COMMIT')`.
+Commits a transaction you started yourself. You don't need it otherwise, because each statement is committed as it runs.
 
 ### does_table_exist(tblname)
 Returns True or False. Accepts `table` or `schema.table`.
@@ -62,8 +62,8 @@ If any row is rejected, nothing changes. See the [Quick Start Guide](https://git
 ### export_query_to_csv(qry, csv_filename, szdelimiter=',', encoding='utf-8')
 Runs a query and saves the results. Use `encoding='utf-8-sig'` for files that will be opened in Excel.
 
-### export_table_to_csv(csvfile, tblname, szdelimiter=',')
-Saves a whole table as UTF-8. Note that the file name comes first here.
+### export_table_to_csv(csvfile, tblname, szdelimiter=',', encoding='utf-8')
+Saves a whole table. Use `encoding='utf-8-sig'` for files that will be opened in Excel. Note that the file name comes first here.
 
 ### export_query_to_str(qry, szdelimiter=',')
 Runs a query and returns the results as text with headings, for printing. Values are not quoted.

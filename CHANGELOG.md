@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
+## 2.2.2
 
+### Fixed
+- `mysql_db('name')` no longer uses the `.env` or environment login when nothing is saved under that name. It asks for the details instead, so a mistyped name can't connect to a different database.
+- Pressing Ctrl+C during a csv load undoes the load and drops the connection. Before, the session was left with autocommit off, so later changes could be lost.
+- A csv load that fails inside your own transaction undoes only the load, not your earlier changes.
+- `commit()` commits a transaction you started. It used to do nothing.
+
+### Added
+- `encoding` for `export_table_to_csv()`.
+
+### Other
 - The package details now say GPL v3, matching the LICENSE file. They said MIT by mistake.
 - Rewrote the README, Quick Start Guide and method list to match the current version.
 - Corrected the SQL examples for finding and stopping running queries.

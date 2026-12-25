@@ -70,11 +70,14 @@ class dbconnection_details:
                 # Look in the folder the program runs from, not where this package is installed.
                 load_dotenv(find_dotenv(usecwd=True))
 
-                self.DB_USERNAME = os.getenv('MYSQLDAVE_DB_USERNAME', '')
-                self.DB_USERPWD = os.getenv('MYSQLDAVE_DB_PASSWORD', '')
-                self.DB_HOST = os.getenv('MYSQLDAVE_DB_HOST', 'localhost')
-                self.DB_PORT = os.getenv('MYSQLDAVE_DB_PORT', '3306')
-                self.DB_NAME = os.getenv('MYSQLDAVE_DB_NAME', '')
+                # They only apply to the default connection.  A name that is not saved, such
+                # as a mistyped one, must not quietly connect to a different database.
+                settings = os.environ if self.DSN == 'default' else {}
+                self.DB_USERNAME = settings.get('MYSQLDAVE_DB_USERNAME', '')
+                self.DB_USERPWD = settings.get('MYSQLDAVE_DB_PASSWORD', '')
+                self.DB_HOST = settings.get('MYSQLDAVE_DB_HOST', 'localhost')
+                self.DB_PORT = settings.get('MYSQLDAVE_DB_PORT', '3306')
+                self.DB_NAME = settings.get('MYSQLDAVE_DB_NAME', '')
 
                 self.settings_loaded_from_file = False
 
@@ -403,11 +406,11 @@ ORDER BY ordinal_position
                         self.cur.fetchall()     # clear the unread rows so the next query can run
                         raise
 
-        def export_table_to_csv(self,csvfile,tblname,szdelimiter=','):
+        def export_table_to_csv(self,csvfile,tblname,szdelimiter=',',encoding='utf-8'):
                 if not self.does_table_exist(tblname):
                         raise Exception('Table does not exist.  Create table first')
 
-                self.export_query_to_csv('SELECT * FROM ' + tblname,csvfile,szdelimiter)
+                self.export_query_to_csv('SELECT * FROM ' + tblname,csvfile,szdelimiter,encoding)
 
 
         def handledblquotes(self,rowwithquotes):
@@ -556,11 +559,14 @@ WHERE @@foreign_key_checks = 1 and
                         self.check_rows_can_be_replaced(tblname)
 
                 # SET autocommit is used because START TRANSACTION would release LOCK TABLES.
-                # If the caller already turned autocommit off, the commit is left to them.
-                own_transaction = self.dbconn.autocommit
+                # If the caller already has a transaction open, or turned autocommit off, only the
+                # load is undone when it fails, and the commit is left to them.
+                own_transaction = self.dbconn.autocommit and not self.dbconn.in_transaction
                 try:
                         if own_transaction:
                                 self.execute('SET autocommit = 0')
+                        else:
+                                self.execute('SAVEPOINT mysqldave_load')
                         self.replacing_rows = True
 
                         if withtruncate:
@@ -588,24 +594,46 @@ WHERE @@foreign_key_checks = 1 and
 
                         if own_transaction:
                                 self.execute('COMMIT')
+                        else:
+                                self.execute('RELEASE SAVEPOINT mysqldave_load')
                 except Exception:
                         self.replacing_rows = False
-                        if own_transaction:
-                                self.undo_load()
+                        self.undo_load(own_transaction)
+                        raise
+                except BaseException:
+                        # Ctrl+C can stop halfway through a reply from the server, so the connection
+                        # can't be used again.  MySQL rolls back when it is dropped.
+                        self.replacing_rows = False
+                        self.drop_connection()
                         raise
 
                 self.replacing_rows = False
                 if own_transaction:
                         self.execute('SET autocommit = 1')
 
-        def undo_load(self):
+        def undo_load(self,own_transaction):
                 """Roll back a failed load."""
                 try:
-                        self.cur.execute('ROLLBACK')
-                        self.cur.execute('SET autocommit = 1')
+                        if own_transaction:
+                                self.cur.execute('ROLLBACK')
+                                self.cur.execute('SET autocommit = 1')
+                        else:
+                                self.cur.execute('ROLLBACK TO SAVEPOINT mysqldave_load')
                 except Exception:
-                        # the connection is gone or unusable; MySQL rolls back when it closes
-                        self.close()
+                        # the connection is gone or unusable; MySQL rolls back when it is dropped
+                        self.drop_connection()
+
+        def drop_connection(self):
+                """Disconnect even if the connection is no longer usable."""
+                dbconn = self.dbconn
+                self.dbconn = None
+                self.cur = None
+                if dbconn is not None:
+                        try:
+                                # the C version of the connector may only have close()
+                                getattr(dbconn,'shutdown',dbconn.close)()
+                        except mysql.connector.Error:
+                                logging.debug('Error while dropping the connection',exc_info=True)
 
         def does_table_exist(self,tblname):
                 self.execute("""
@@ -692,9 +720,9 @@ WHERE upper(table_schema) = upper(%s) and upper(table_name) = upper(%s)
                 return all_rows_of_data
 
         def commit(self):
-                #mysql is autocommit so do nothing here
-                committed = True
-                #self.dbconn.commit()
+                """Commit a transaction you started.  Otherwise each statement is already committed."""
+                if self.dbconn is not None and self.dbconn.in_transaction:
+                        self.dbconn.commit()
 
         def execute(self,qry,params=None):
                 """Run a query.  Pass values for %s placeholders in params."""

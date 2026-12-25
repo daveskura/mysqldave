@@ -30,7 +30,7 @@ class FakeCursor:
         if self.fail_on and self.fail_on in sql:
             self.log.append('FAILED')
             raise RuntimeError('Incorrect integer value')
-        if sql in ('SET autocommit = 0', 'SET autocommit = 1', 'COMMIT', 'ROLLBACK'):
+        if sql in ('SET autocommit = 0', 'SET autocommit = 1', 'COMMIT', 'ROLLBACK') or 'SAVEPOINT' in sql:
             self.log.append(sql)
         elif 'referential_constraints' in sql:
             self.pending = [(self.foreign_keys,)]
@@ -75,7 +75,7 @@ class Base(unittest.TestCase):
 
     def db(self, **kw):
         db = mysql_db()
-        db.dbconn = MagicMock()
+        db.dbconn = MagicMock(in_transaction=False)
         db.cur = FakeCursor(**kw)
         return db
 
@@ -180,7 +180,39 @@ class TestLoadTransaction(Base):
 
     def test_callers_own_transaction_is_left_to_them(self):
         db = self.load(lambda db: setattr(db.dbconn, 'autocommit', False))
-        self.assertEqual(db.cur.log, ['DELETE', 'INSERT'])
+        self.assertEqual(db.cur.log, ['SAVEPOINT mysqldave_load', 'DELETE', 'INSERT', 'RELEASE SAVEPOINT mysqldave_load'])
+
+    def test_failure_inside_callers_transaction_undoes_only_the_load(self):
+        dbs = []
+
+        def setup(db):
+            dbs.append(db)
+            db.dbconn.in_transaction = True
+            db.cur.fail_on = 'INSERT'
+        with self.assertRaisesRegex(Exception, 'Incorrect integer value'):
+            self.load(setup)
+        self.assertEqual(dbs[0].cur.log, ['SAVEPOINT mysqldave_load', 'DELETE', 'FAILED', 'ROLLBACK TO SAVEPOINT mysqldave_load'])
+
+    def test_ctrl_c_drops_the_connection_so_later_work_is_saved(self):
+        dbs = []
+
+        def setup(db):
+            dbs.append((db, db.dbconn))
+            real = db.cur.execute
+
+            def execute(sql, params=None):
+                if sql.startswith('INSERT'):
+                    raise KeyboardInterrupt
+                real(sql, params)
+            db.cur.execute = execute
+        with self.assertRaises(KeyboardInterrupt):
+            self.load(setup)
+        db, old = dbs[0]
+        old.shutdown.assert_called_once()
+        self.assertFalse(db.replacing_rows)
+        with patch.object(mysqldave.mysql.connector, 'connect') as connect:
+            db.execute('q')
+        self.assertTrue(connect.call_args.kwargs['autocommit'])
 
     def test_refuses_to_cascade_into_other_tables(self):
         dbs = []
@@ -198,6 +230,14 @@ class TestLoadTransaction(Base):
         db = self.db(columns=[col('ts', 'datetime', 'created [UTC]'), col('d', 'date', '[local] [%d/%m/%Y]')])
         db.load_csv_to_table('in.csv', 't', False)
         self.assertEqual(db.cur.calls[0][1], ['2024-01-31 10:00:00', '31/01/2024', '%d/%m/%Y'])
+
+    def test_drop_connection_without_shutdown(self):
+        db = self.db()
+        old = db.dbconn = MagicMock(spec=['close'])
+        old.close.side_effect = mysqldave.mysql.connector.Error('gone')
+        db.drop_connection()
+        old.close.assert_called_once()
+        self.assertIsNone(db.dbconn)
 
     def test_reads_utf8_and_windows_files(self):
         for encoding in ('utf-8', 'utf-8-sig', 'cp1252'):
@@ -232,6 +272,21 @@ class TestExportAndQuery(Base):
         os.mkdir('.querylog')
         with self.assertLogs(level='ERROR'):
             self.assertEqual(db.query('q'), [(1,)])
+
+    def test_export_table_encoding(self):
+        db = self.db(columns=[col('n', 'varchar')], names=('n',), rows=[('caf\u00e9',)])
+        db.export_table_to_csv('in.csv', 't', encoding='utf-8-sig')
+        with open('in.csv', 'rb') as f:
+            self.assertTrue(f.read().startswith(b'\xef\xbb\xbfn'))
+
+    def test_commit(self):
+        db = self.db()
+        db.commit()
+        db.dbconn.commit.assert_not_called()
+        db.dbconn.in_transaction = True
+        db.commit()
+        db.dbconn.commit.assert_called_once()
+        mysql_db().commit()
 
     def test_queryone_without_rows(self):
         with self.assertRaisesRegex(Exception, 'returned no rows'):
@@ -270,6 +325,16 @@ class TestConnect(Base):
             first = db.dbconn
             db.connect()
         first.close.assert_called_once()
+
+    def test_unsaved_name_does_not_use_the_env_login(self):
+        self.assertEqual(mysql_db().db_conn_dets.DB_USERNAME, 'u')
+        db = mysql_db('tset')
+        self.assertEqual((db.db_conn_dets.DB_USERNAME, db.db_conn_dets.DB_USERPWD, db.db_conn_dets.DB_NAME), ('', '', ''))
+        with patch('builtins.input', side_effect=EOFError), patch('builtins.print') as out:
+            with patch.object(mysqldave.mysql.connector, 'connect') as connect:
+                self.assertRaises(EOFError, db.connect)
+        connect.assert_not_called()
+        self.assertIn('tset', out.call_args.args[0])
 
     def test_dbstr_with_numeric_port(self):
         db = mysql_db()
