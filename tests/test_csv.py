@@ -167,6 +167,20 @@ class TestConnect(Base):
         dets = mysql_db().db_conn_dets
         self.assertEqual((dets.DB_USERPWD, dets.DB_HOST, dets.DB_NAME), ('a - b\u00e9', 'h', 'd'))
 
+    def test_pick_a_saved_connection(self):
+        mysql_db('one').saveConnectionDefaults('u1', 'a - b', 'h1', '3306', 'd1')
+        mysql_db('two').saveConnectionDefaults('u2', 'p2', 'h2', '3306', 'd2')
+        with patch('builtins.input', return_value='1'), patch('builtins.print') as out:
+            db = mysql_db('SELECT')
+        self.assertEqual((db.DSN, db.db_conn_dets.DB_USERNAME), ('two', 'u2'))
+        self.assertEqual(out.call_args_list[0].args, (0, 'one', 'u1', 'h1'))
+        with patch('builtins.print'):
+            compile(db.usage(), 'usage', 'exec')
+
+    def test_pick_with_nothing_saved(self):
+        with self.assertRaises(ValueError):
+            mysql_db('SELECT')
+
     def test_env_file_is_found_in_the_users_folder_when_installed_elsewhere(self):
         os.makedirs('site/mysqldave_package')
         os.makedirs('user')

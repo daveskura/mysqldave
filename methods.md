@@ -1,3 +1,9 @@
+### mysql_db(DSN='default')
+Use the connection saved under this name.  Pass 'SELECT' to pick from a list of saved connections.
+
+### usage()
+print a short example program
+
 ### dbversion()
 returns MySQL version
 

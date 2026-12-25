@@ -23,3 +23,5 @@
 - Python 3.8 or later is required.
 - Importing the package no longer changes your program's logging setup.
 - The package contains only the code, with no sample data or saved connection files.
+
+Keeps the two features added in 2.1.0: `mysql_db('SELECT')` to pick a saved connection, and `usage()`.

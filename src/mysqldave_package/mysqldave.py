@@ -146,8 +146,48 @@ class tfield:
                 self.comment = '' # dateformat in csv [%Y/%m/%d]
 
 class mysql_db:
+        def showDSNList(self):
+                """List the saved connections and return the DSN the user picks."""
+                dsnlist = []
+                try:
+                        with open('.schemawiz_config2','r',encoding='utf-8') as f:
+                                connectionlines = f.read().splitlines()
+                except FileNotFoundError:
+                        connectionlines = []
+
+                for connectionline in connectionlines:
+                        connarr = garbledave().ungarbleit(connectionline).split(' - ')
+                        if len(connarr) >= 6:
+                                print(len(dsnlist),connarr[0],connarr[1],connarr[-3])
+                                dsnlist.append(connarr[0])
+
+                if not dsnlist:
+                        raise ValueError('There are no saved connections to pick from.')
+
+                return dsnlist[int(input('Pick a DSN :') or 0)]
+
+        def usage(self):
+                """Print and return a short example program."""
+                msg = 'from mysqldave_package.mysqldave import mysql_db \n'
+                msg += 'mydb = mysql_db(dsn) \n'
+                msg += 'mydb.connect() \n'
+                msg += 'query=""" \n'
+                msg += 'SELECT * \n'
+                msg += 'FROM INFORMATION_SCHEMA.COLUMNS \n'
+                msg += 'ORDER BY table_catalog,table_schema,table_name,ordinal_position \n'
+                msg += '""" \n'
+                msg += 'csv_filename=dsn + "-columns.csv" \n'
+                msg += 'delimiter="\\t" \n'
+                msg += 'mydb.export_query_to_csv(query,csv_filename,delimiter) \n'
+                msg += 'mydb.close() \n'
+                print(msg)
+                return msg
+
         def __init__(self,DSN='default',DB_USERPWD='no-password-supplied',DB_SCHEMA='no-schema-supplied'):
-                self.DSN = DSN.replace('_','')
+                if DSN.upper().strip() == 'SELECT':
+                        self.DSN = self.showDSNList()
+                else:
+                        self.DSN = DSN.replace('_','')
                 self.delimiter = ''
                 self.delimiter_replace = '^~^'
                 self.enable_logging = False
